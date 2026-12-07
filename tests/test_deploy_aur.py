@@ -238,7 +238,7 @@ fi
         astrbot_update = ASTRBOT_UPDATE_WORKFLOW.read_text()
         task = TASK_WORKFLOW.read_text()
         publish = PUBLISH_WORKFLOW.read_text()
-        pixelterm_condition = (
+        sync_condition = (
             "github.ref == 'refs/heads/main' && "
             "(github.event_name == 'workflow_dispatch' || "
             "(github.event_name == 'watch' && github.event.repository.owner.id == github.event.sender.id) || "
@@ -249,12 +249,10 @@ fi
             "(github.event_name == 'workflow_dispatch' || "
             "github.event_name == 'schedule')"
         )
-        self.assertEqual(workflow_schedule_crons(pixelterm), ['30 2 * * *'])
         self.assertEqual(workflow_schedule_crons(astrbot_update), ['45 3 * * *'])
         self.assertEqual(workflow_schedule_crons(task), ['30 2 * * *'])
-        self.assertEqual(workflow_job_condition(workflow_job(pixelterm, 'update'), 'update'), pixelterm_condition)
         self.assertEqual(workflow_job_condition(workflow_job(astrbot_update, 'update'), 'update'), astrbot_condition)
-        self.assertEqual(workflow_job_condition(workflow_job(task, 'sync'), 'sync'), pixelterm_condition)
+        self.assertEqual(workflow_job_condition(workflow_job(task, 'sync'), 'sync'), sync_condition)
         self.assertEqual(workflow_concurrency(pixelterm),
                          'group: auto-aur-update-pixelterm-${{ github.ref }} cancel-in-progress: false')
         self.assertEqual(workflow_concurrency(astrbot_update),
@@ -277,6 +275,32 @@ fi
         self.assertIn('source_sha: ${{ inputs.source_sha }}', publish)
         self.assertNotIn('workflow_run:', publish)
         self.assertIn('timeout-minutes: 20', publish)
+
+    def test_pixelterm_automatic_updates_wait_for_trusted_sync(self):
+        pixelterm = PIXELTERM_WORKFLOW.read_text()
+        sync_name = TASK_WORKFLOW.read_text().splitlines()[0].removeprefix('name: ')
+        self.assertIn(
+            'on:\n  workflow_run:\n'
+            f'    workflows: [{sync_name}]\n'
+            '    types: [completed]\n'
+            '    branches: [main]\n'
+            '  workflow_dispatch:\n',
+            pixelterm,
+        )
+        update = workflow_job(pixelterm, 'update')
+        self.assertEqual(
+            workflow_job_condition(update, 'update'),
+            "github.ref == 'refs/heads/main' && "
+            "(github.event_name == 'workflow_dispatch' || "
+            "(github.event_name == 'workflow_run' && "
+            "github.event.workflow_run.head_repository.id == github.event.repository.id && "
+            "github.event.workflow_run.conclusion == 'success' && "
+            "(github.event.workflow_run.event == 'schedule' || "
+            "(github.event.workflow_run.event == 'watch' && "
+            "github.event.workflow_run.actor.id == github.event.repository.owner.id))))",
+        )
+        self.assertIn('SOURCE_SHA: ${{ github.sha }}', update)
+        self.assertNotIn('workflow_run.head_sha', pixelterm)
 
     def test_non_main_dispatch_cannot_replace_pending_main_updates(self):
         main_groups = []
