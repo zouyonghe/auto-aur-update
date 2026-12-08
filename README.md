@@ -9,17 +9,18 @@ it no longer compiles source or produces a built package. Source compilation and
 startup checks must run separately using `scripts/build-pixelterm.sh` on a
 disposable runner; `pixelterm-update.yml` wires these jobs together safely.
 
-- `.github/workflows/pixelterm-update.yml` updates PixelTerm-C at 02:30 UTC and supports a
-  manual dispatch and owner-only repository-watch trigger. It serializes AUR publishes and is
+- `.github/workflows/pixelterm-update.yml` starts automatic PixelTerm-C updates after
+  `Sync repository task` succeeds on `main` for the daily 02:30 UTC schedule or
+  when the repository owner stars the repository. You can also dispatch the
+  PixelTerm workflow manually from `main`. It serializes AUR publishes and is
   idempotent when the package is already current. Dependency updates trigger rebuilds
   automatically (see below). For a manual packaging-only rebuild,
   set `pkgver` in `pixelterm-c/PKGBUILD` to the current AUR version and increase `pkgrel` above
   the published revision. Commit both values, then dispatch the workflow from `main`.
 - `.github/workflows/astrbot-update.yml` updates AstrBot at 03:45 UTC and supports a manual
   dispatch. It calls `.github/workflows/publish-astrbot-desktop-bin.yml` as a reusable workflow.
-- `.github/workflows/task-sync.yml` keeps the repository Task sync independent from package
-  publishing and retains the owner-only repository-watch trigger. Every workflow publishes
-  only from `main`.
+- `.github/workflows/task-sync.yml` runs `Sync repository task`. Every package
+  workflow publishes only from `main`.
 - Triggers request state reconciliation, not publication of every event or source snapshot.
   Each workflow/branch keeps one active run and at most one pending run; a later trigger
   can replace a pending run even with `cancel-in-progress: false`. Manual dispatches follow
@@ -48,9 +49,9 @@ disposable runner; `pixelterm-update.yml` wires these jobs together safely.
   Deployment aborts if that snapshot changed; it never rebases stale packaging
   over another maintainer's update. Rerun the workflow to prepare fresh inputs.
 - A publishing run uses its triggering source commit throughout preparation
-  and deployment. Later `main` commits are picked up by the next scheduled or
-  manually dispatched run. A Task-only `time.log` update does not invalidate
-  an in-progress package build.
+  and deployment. PixelTerm-C requires that commit to still be the tip of
+  `main` at publication. If `main` advances during a run, even for a `time.log`
+  update, dispatch a fresh PixelTerm run from `main`.
 - Deployment rechecks the latest stable version and asset digests. A new release
   or replaced asset invalidates the build and requires rerunning the workflow.
   It rechecks the committed PKGBUILD again immediately before Git push; GitHub
