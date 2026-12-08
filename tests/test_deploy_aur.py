@@ -300,6 +300,7 @@ fi
             "github.event.workflow_run.actor.id == github.event.repository.owner.id))))",
         )
         self.assertIn('SOURCE_SHA: ${{ github.sha }}', update)
+        self.assertIn('printf \'%s\\n\' "$SOURCE_SHA" > pixelterm-c/source-sha', update)
         self.assertNotIn('workflow_run.head_sha', pixelterm)
 
     def test_non_main_dispatch_cannot_replace_pending_main_updates(self):
