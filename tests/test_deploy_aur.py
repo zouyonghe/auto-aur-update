@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[1] / '.github/workflows/astrbot-desktop-bin.yml'
 PUBLISH_WORKFLOW = Path(__file__).resolve().parents[1] / '.github/workflows/publish-astrbot-desktop-bin.yml'
@@ -299,8 +300,14 @@ fi
             "(github.event.workflow_run.event == 'watch' && "
             "github.event.workflow_run.actor.id == github.event.repository.owner.id))))",
         )
-        self.assertIn('SOURCE_SHA: ${{ github.sha }}', update)
-        self.assertIn('printf \'%s\\n\' "$SOURCE_SHA" > pixelterm-c/source-sha', update)
+        steps = yaml.safe_load(pixelterm)['jobs']['update']['steps']
+        step_ids = [step.get('id') for step in steps]
+        prepared_index = step_ids.index('prepared')
+        self.assertLess(prepared_index, step_ids.index('snapshot'),
+                        'Write source-sha before uploading the snapshot')
+        prepared = steps[prepared_index]
+        self.assertEqual(prepared['env']['SOURCE_SHA'], '${{ github.sha }}')
+        self.assertIn('printf \'%s\\n\' "$SOURCE_SHA" > pixelterm-c/source-sha', prepared['run'])
         self.assertNotIn('workflow_run.head_sha', pixelterm)
 
     def test_non_main_dispatch_cannot_replace_pending_main_updates(self):
