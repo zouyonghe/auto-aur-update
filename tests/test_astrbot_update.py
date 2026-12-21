@@ -50,6 +50,32 @@ class UpdateTests(unittest.TestCase):
         }
         result = self.module.update(self.template, self.release, current)
         self.assertIn('pkgrel=8', result)
+        for arch, debarch in [('x86_64', 'amd64'), ('aarch64', 'arm64')]:
+            self.assertIn(f'source_{arch}=("AstrBot_${{pkgver}}-${{pkgrel}}_linux_{debarch}.deb::', result)
+
+    def test_legacy_deb_cache_migration_bumps_pkgrel_once(self):
+        for revision, suffix in [(2, ''), (3, '-3')]:
+            srcinfo = f'pkgver = 4.30.0\npkgrel = {revision}\n'
+            srcinfo += f'source_x86_64 = AstrBot_4.30.0{suffix}_linux_amd64.deb::https://example.org/a.deb\n'
+            srcinfo += 'sha256sums_x86_64 = ' + 'a' * 64 + '\nsha256sums_aarch64 = ' + 'b' * 64 + '\n'
+            with mock.patch.object(self.module, 'read_json', return_value={
+                    'type': 'multiinfo', 'results': [{'Version': f'4.30.0-{revision}'}]}), \
+                    mock.patch.object(self.module.subprocess, 'check_output', side_effect=['', 'f' * 40, srcinfo]):
+                current = self.module.read_current()
+            result = self.module.update(self.template, self.release, current)
+            self.assertIn('pkgrel=3\n', result)
+
+    def test_legacy_arm_deb_cache_migration_bumps_pkgrel(self):
+        srcinfo = 'pkgver = 4.30.0\npkgrel = 2\n'
+        srcinfo += 'source_x86_64 = AstrBot_4.30.0-2_linux_amd64.deb::https://example.org/a.deb\n'
+        srcinfo += 'source_aarch64 = AstrBot_4.30.0_linux_arm64.deb::https://example.org/a.deb\n'
+        srcinfo += 'sha256sums_x86_64 = ' + 'a' * 64 + '\nsha256sums_aarch64 = ' + 'b' * 64 + '\n'
+        with mock.patch.object(self.module, 'read_json', return_value={
+                'type': 'multiinfo', 'results': [{'Version': '4.30.0-2'}]}), \
+                mock.patch.object(self.module.subprocess, 'check_output', side_effect=['', 'f' * 40, srcinfo]):
+            current = self.module.read_current()
+        result = self.module.update(self.template, self.release, current)
+        self.assertIn('pkgrel=3\n', result)
 
     def test_same_version_checksum_match_does_not_increment_pkgrel(self):
         current = {
