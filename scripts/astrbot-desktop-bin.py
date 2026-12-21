@@ -72,16 +72,16 @@ def update(template, release, current):
         api_url = f'https://api.github.com/repos/AstrBotDevs/AstrBot-desktop/releases/assets/{asset_id}'
         result, count = re.subn(
             rf'^source_{arch}=.*$',
-            f'source_{arch}=("AstrBot_${{pkgver}}_linux_{debarch}.deb::${{url}}/releases/download/v${{pkgver}}/AstrBot_${{pkgver}}_linux_{debarch}.deb")',
+            f'source_{arch}=("AstrBot_${{pkgver}}-${{pkgrel}}_linux_{debarch}.deb::${{url}}/releases/download/v${{pkgver}}/AstrBot_${{pkgver}}_linux_{debarch}.deb")',
             result,
             flags=re.M,
         )
         if count != 1:
             raise ValueError(f'Missing source field for {arch}')
     if current and current_epoch == epoch and current_version == version and current.get('Checksums'):
-        if any(current['Checksums'].get(arch) != checksum for arch, checksum in checksums.items()):
+        if current.get('LegacyDebCache') or any(current['Checksums'].get(arch) != checksum for arch, checksum in checksums.items()):
             pkgrel = max_pkgrel(pkgrel, current_pkgrel)
-            # Advance the final numeric revision component after a replacement.
+            # Publish the cache rename even if the upstream bytes haven't changed.
             parts = list(pkgrel_parts(pkgrel))
             parts[-1] += 1
             result = re.sub(r'^pkgrel=.*$', f"pkgrel={'.'.join(map(str, parts))}", result, flags=re.M)
@@ -123,6 +123,11 @@ def read_current():
     if parse_version(srcinfo_version) != parse_version(current['Version']):
         raise ValueError('AUR RPC and Git versions differ; retry later')
     current['Checksums'] = {arch: field(f'sha256sums_{arch}') for arch in ('x86_64', 'aarch64')}
+    aur_pkgver = field('pkgver')
+    current['LegacyDebCache'] = (
+        field('source_x86_64', '').startswith(f'AstrBot_{aur_pkgver}_linux_amd64.deb::')
+        or field('source_aarch64', '').startswith(f'AstrBot_{aur_pkgver}_linux_arm64.deb::')
+    )
     if not all(re.fullmatch(r'[0-9a-f]{64}', checksum) for checksum in current['Checksums'].values()):
         raise ValueError('Invalid AUR checksum metadata')
     current['Revision'] = revision
